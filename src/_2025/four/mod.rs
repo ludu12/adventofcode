@@ -13,9 +13,9 @@ fn find_locations(map: &Vec<Vec<char>>) -> Vec<(usize, usize)> {
     let (x_bound, y_bound) = get_bounds(&map);
 
     let mut locations: Vec<(usize, usize)> = Vec::new();
-    for x in 0..x_bound {
-        for y in 0..y_bound {
-            let c = map[x][y];
+    for y in 0..y_bound {
+        for x in 0..x_bound {
+            let c = map[y][x];
             if c == '@' {
                 let n = get_neighbors(&map, x, y, ' ');
                 let num = n.into_iter().filter(|n| *n == c).count();
@@ -31,7 +31,7 @@ fn find_locations(map: &Vec<Vec<char>>) -> Vec<(usize, usize)> {
 
 fn replace_locations(map: &mut Vec<Vec<char>>, locations: &Vec<(usize, usize)>, replacement: char) {
     for (x, y) in locations {
-        map[*x][*y] = replacement;
+        map[*y][*x] = replacement;
     }
 }
 
@@ -61,6 +61,12 @@ fn process(input: &str, part2: bool) -> usize {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn rectangular_grid() {
+        assert_eq!(4, process("@@@\n@@@", false));
+        assert_eq!(6, process("@@@\n@@@", true));
+    }
 
     #[test]
     fn part1() {
