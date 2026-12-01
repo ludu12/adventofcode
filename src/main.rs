@@ -3,6 +3,7 @@ use std::env;
 mod utils;
 mod _2024;
 mod _2025;
+mod _2026;
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -20,6 +21,7 @@ fn main() {
     match year {
         2024 => _2024::run_day(day),
         2025 => _2025::run_day(day),
+        2026 => _2026::run_day(day),
         _ => println!("Invalid advent year! \"{}\"", year),
     }
 }
