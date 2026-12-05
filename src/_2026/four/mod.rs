@@ -1,10 +1,6 @@
 #![allow(unused_variables)] // Disables unused_variables warnings for the entire crate
 #![allow(unused_imports)]
 
-use regex::Regex;
-use log::log;
-use crate::utils::{get_bounds, get_neighbors, grid, print_grid, Direction, Position};
-
 pub fn run() {
     let input = include_str!("input.txt");
     let part1 = process(input, false);
@@ -13,53 +9,41 @@ pub fn run() {
     println!("Part2: {}", part2.to_string());
 }
 
-fn test_pattern(test: &str, pattern: &Regex, len: usize, max_len: usize) -> bool {
-    let mut repeated: String = test.repeat(max_len.div_ceil(len));
-    repeated.truncate(max_len);
-
-    pattern.is_match(&repeated)
-}
-
 fn find_instructions(line: &str) -> Option<i64> {
-    let available = ['r', 'v', 'b', 'g', 'y', 'o'];
-    let len = line.chars().count();
+    let chars: Vec<char> = line.chars().collect();
 
-    // Build regex
-    let escaped = regex::escape(line);
-    let body = escaped.replace(r"\?", ".");
-    let pattern = Regex::new(&format!(r"\A{body}\z")).unwrap();
+    for period in 1..=chars.len() {
+        let mut slots = vec!['?'; period];
 
-    // let mut found = vec![];
-    for i in 1..=len {
-        let test = line.chars().take(i).collect::<String>();
+        // Go the other way, assume we have a valid instruction and break when we find out otherwise
+        let mut valid = true;
 
-        if test.contains('?') {
-            let q_positions: Vec<usize> = test.match_indices('?').map(|(i, _)| i).collect();
+        // println!("Trying period: {}", period);
 
-            let base = available.len() as u64;
-            let total = base.pow(q_positions.len() as u32);
-
-            // Go through all possible combinations
-            for mut n in 0..total {
-                let mut chars: Vec<char> = test.chars().collect();
-
-                for &pos in &q_positions {
-                    let digit = (n % base) as usize;
-                    n /= base;
-                    chars[pos] = available[digit];
-                    // println!("{:?}", chars)
-                }
-
-                let candidate: String = chars.iter().collect();
-                if test_pattern(&candidate, &pattern, i, len) {
-                    return Some(candidate.len()as i64);
-                }
+        for (i, &character) in chars.iter().enumerate() {
+            // println!("\tchar: {} --- {:?}", character, slots);
+            if character == '?' {
+                continue;
             }
+
+            let slot_index = i % period;
+            let existing = slots[slot_index];
+
+            if existing != '?' && existing != character {
+                valid = false;
+                // println!("\t\t{} - {} INVALID", existing, character);
+                // println!("\t\t\tInvalid: {:?} {} {} {}", slots, slot_index, existing, character);
+                break;
+            }
+            else{
+                // println!("\t\t{} - {}", existing, character);
+            }
+
+            slots[slot_index] = character;
         }
-        else {
-            if test_pattern(&test, &pattern, i, len) {
-                return Some(test.len() as i64);
-            }
+
+        if valid {
+            return Some(period as i64);
         }
     }
 
@@ -71,7 +55,7 @@ fn process(input: &str, part2: bool) -> i64 {
     if part2 {
         let cleaned = input.replace(['\n', '\r'], "");
 
-        println!("cleaned: {}", cleaned);
+        // println!("cleaned: {}", cleaned);
         return find_instructions(&cleaned).unwrap_or(1);
     }
 
