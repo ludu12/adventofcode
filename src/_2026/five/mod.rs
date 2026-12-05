@@ -5,6 +5,7 @@ use crate::utils::{get_bounds, get_neighbors, grid, print_grid, Direction, Posit
 use itertools::Itertools;
 use regex::Replacer;
 use std::arch::aarch64::vfmlal_low_f16;
+use std::collections::HashSet;
 use std::fmt::format;
 
 pub fn run() {
@@ -41,7 +42,7 @@ fn execute(val: &str, cmd: &str) -> String {
         _ => panic!("Unknown command: {}", cmd),
     };
 
-    println!("{} {} = {}", val, cmd, x);
+    // println!("{} {} = {}", val, cmd, x);
     x
 }
 
@@ -58,9 +59,12 @@ fn execute_all(val: &str, items: &[&str]) -> String {
 fn process(input: &str, part2: bool) -> i64 {
     let commands = input.split_whitespace().collect::<Vec<&str>>();
 
-    let mut sum = 0;
+    let mut results = HashSet::from([0]);
     for i in 1..=3 {
-        for combo in commands.iter().copied().combinations(i) {
+        for combo in std::iter::repeat(commands.iter().copied())
+            .take(i)
+            .multi_cartesian_product()
+        {
             let initial = "0";
             // println!("{:?}", combo);
             let x = execute_all(initial, &combo);
@@ -68,10 +72,10 @@ fn process(input: &str, part2: bool) -> i64 {
 
             let num = x.parse::<i64>().unwrap();
 
-            sum += num;
+            results.insert(num);
         }
     }
-    sum
+    results.iter().sum()
 }
 
 #[cfg(test)]
