@@ -2,7 +2,8 @@
 #![allow(unused_imports)]
 
 use crate::utils::{get_bounds, get_neighbors, grid, print_grid, Direction, Position};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::collections::VecDeque;
 
 pub fn run() {
     let input = include_str!("input.txt");
@@ -12,15 +13,30 @@ pub fn run() {
     println!("Part2: {}", part2.to_string());
 }
 
-#[derive(Debug)]
-struct Node {
-    value: i64,
-    connections: Vec<i64>,
+fn find_at_dist(from: i64, dist: usize, neighbors: &HashMap<i64, Vec<i64>>) -> HashSet<i64> {
+    assert!(neighbors.contains_key(&from), "starting node not found");
+    let mut queue = VecDeque::from([(from, 0)]);
+    let mut seen = HashSet::from([from]);
+    let mut result = HashSet::new();
+
+    while let Some((node, d)) = queue.pop_front() {
+        if d == dist {
+            result.insert(node);
+            continue;
+        }
+
+        for &n in neighbors.get(&node).expect("neighbor node not found") {
+            if seen.insert(n) {
+                queue.push_back((n, d + 1));
+            }
+        }
+    }
+
+    result
 }
 
-// Find the node with the most connections
-fn process(input: &str, part2: bool) -> i64 {
-    let mut nodes: HashMap<i64, Node> = HashMap::new();
+fn parse_graph(input: &str) -> HashMap<i64, Vec<i64>> {
+    let mut nodes: HashMap<i64, Vec<i64>> = HashMap::new();
 
     for line in input.lines() {
         let (source, connections) = line.split_once('-').expect("invalid graph line");
@@ -30,21 +46,34 @@ fn process(input: &str, part2: bool) -> i64 {
             let target = connection.trim().parse::<i64>().unwrap();
 
             for (value, neighbor) in [(source, target), (target, source)] {
-                let node = nodes.entry(value).or_insert_with(|| Node {
-                    value,
-                    connections: Vec::new(),
-                });
-                if !node.connections.contains(&neighbor) {
-                    node.connections.push(neighbor);
+                let connections = nodes.entry(value).or_insert_with(|| Vec::new());
+
+                if !connections.contains(&neighbor) {
+                    connections.push(neighbor);
                 }
             }
         }
     }
+    nodes
+}
 
-    let mut nodes: Vec<Node> = nodes.into_values().collect();
-    nodes.sort_unstable_by_key(|node| std::cmp::Reverse(node.connections.len()));
+fn process(input: &str, part2: bool) -> i64 {
+    let nodes = parse_graph(input);
 
-    nodes.first().expect("graph has no nodes").value
+    let size = nodes.len().isqrt();
+
+    // Potential centers
+    let res = nodes
+        .iter()
+        .filter_map(|(n, neighbors)| (neighbors.len() == 2).then_some(*n)) // find corners
+        .map(|n| find_at_dist(n, size - 1, &nodes)) // find potential centers (i.e. ones the correct dist away)
+        .reduce(|a, b| a.intersection(&b).copied().collect()) // node that is all sets is center
+        .unwrap();
+
+
+    // Should only be one (?)
+    assert_eq!(res.len(), 1);
+    *res.iter().next().unwrap()
 }
 
 #[cfg(test)]
