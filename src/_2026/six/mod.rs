@@ -41,14 +41,10 @@ fn process(input: &str, part2: bool) -> i64 {
         }
     }
 
-    let mut max = 0;
-    for i  in nodes.values() {
-        if i.connections.len() > max {
-            max = i.connections.len();
-        }
-    }
+    let mut nodes: Vec<Node> = nodes.into_values().collect();
+    nodes.sort_unstable_by_key(|node| std::cmp::Reverse(node.connections.len()));
 
-    max
+    nodes.first().expect("graph has no nodes").value
 }
 
 #[cfg(test)]
