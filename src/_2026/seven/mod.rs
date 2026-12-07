@@ -13,67 +13,137 @@ pub fn run() {
 }
 
 #[derive(Debug, PartialEq)]
-struct Node<'a> {
-    command: &'a str,
-    coordinate: Option<(i64, i64)>,
+enum Rule<'a> {
+    At(&'a str, f64, f64),
+    From(&'a str, f64, f64, &'a str),
+    Between(&'a str, &'a str, &'a str),
 }
 
-fn parse(input: &str) -> HashMap<&str, Node<'_>> {
-    input
-        .lines()
-        .map(|line| {
-            let (name, command) = line.split_once(' ').expect("invalid line");
-            let coordinate = command.strip_prefix("is at ").map(|xy| {
-                let (x, y) = xy.split_once(',').expect("invalid coordinate");
-                (x.parse().unwrap(), y.parse().unwrap())
-            });
-            (name, Node { command, coordinate })
+impl<'a> Rule<'a> {
+    fn subject(&self) -> &'a str {
+        match self {
+            Rule::At(name, ..) | Rule::From(name, ..) | Rule::Between(name, ..) => name,
+        }
+    }
+}
+
+fn parse_coords(s: &str) -> (f64, f64) {
+    let (x, y) = s.split_once(',').expect("invalid coordinate");
+    (x.parse().unwrap(), y.parse().unwrap())
+}
+
+fn parse_input<'a>(input: &'a str) -> (HashMap<&'a str, usize>, Vec<Rule<'a>>) {
+    let mut ids = HashMap::new();
+    let mut get_id = |name: &'a str| {
+        let next_id = ids.len();
+        *ids.entry(name).or_insert(next_id)
+    };
+
+    let mut rules = Vec::new();
+    for line in input.lines().filter(|l| !l.trim().is_empty()) {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        match tokens.as_slice() {
+            // "<X> is at <x>,<y>"
+            [x, "is", "at", coords] => {
+                get_id(x);
+                let (cx, cy) = parse_coords(coords);
+                rules.push(Rule::At(x, cx, cy));
+            }
+            // "<Y> is <dx>,<dy> from <X>"
+            [y, "is", coords, "from", x] => {
+                get_id(y);
+                get_id(x);
+                let (dx, dy) = parse_coords(coords);
+                rules.push(Rule::From(y, dx, dy, x));
+            }
+            // "<Z> is between <X> and <Y>"
+            [z, "is", "between", x, "and", y] => {
+                get_id(z);
+                get_id(x);
+                get_id(y);
+                rules.push(Rule::Between(z, x, y));
+            }
+            _ => panic!("Unexpected line format: {line}"),
+        }
+    }
+
+    (ids, rules)
+}
+
+// Part1 DFS: each name is the subject of exactly one rule, so follow its dependencies and memoize the result.
+fn locate<'a>(name: &'a str, rules: &HashMap<&'a str, &Rule<'a>>, memo: &mut HashMap<&'a str, (f64, f64)>) -> (f64, f64) {
+    if let Some(&coordinate) = memo.get(name) {
+        return coordinate;
+    }
+
+    let coordinate = match rules.get(name).unwrap_or_else(|| panic!("no rule for {name}")) {
+        Rule::At(_, x, y) => (*x, *y),
+        Rule::From(_, dx, dy, from) => {
+            let (x, y) = locate(from, rules, memo);
+            (x + dx, y + dy)
+        }
+        Rule::Between(_, a, b) => {
+            let (ax, ay) = locate(a, rules, memo);
+            let (bx, by) = locate(b, rules, memo);
+            ((ax + bx) / 2.0, (ay + by) / 2.0)
+        }
+    };
+
+    memo.insert(name, coordinate);
+    coordinate
+}
+
+// One row per rule, one column per name (by id), plus two right-hand-side columns: [ coefficients | x | y ].
+// x and y never mix, so both axes share the same coefficients and get solved by a single reduction.
+fn build_matrix(ids: &HashMap<&str, usize>, rules: &[Rule]) -> Vec<Vec<f64>> {
+    let n = ids.len();
+    rules
+        .iter()
+        .map(|rule| {
+            let mut row = vec![0.0; n + 2];
+            match rule {
+                // z = (cx, cy)
+                Rule::At(z, cx, cy) => {
+                    row[ids[z]] += 1.0;
+                    row[n] = *cx;
+                    row[n + 1] = *cy;
+                }
+                // y - x = (dx, dy)
+                Rule::From(y, dx, dy, x) => {
+                    row[ids[y]] += 1.0;
+                    row[ids[x]] -= 1.0;
+                    row[n] = *dx;
+                    row[n + 1] = *dy;
+                }
+                // 2z - x - y = 0
+                Rule::Between(z, x, y) => {
+                    row[ids[z]] += 2.0;
+                    row[ids[x]] -= 1.0;
+                    row[ids[y]] -= 1.0;
+                }
+            }
+            row
         })
         .collect()
 }
 
-// DFS: return a known coordinate, otherwise resolve the command's dependencies and cache the result.
-fn locate<'a>(name: &str, nodes: &mut HashMap<&'a str, Node<'a>>) -> (i64, i64) {
-    let node = nodes.get(name).unwrap_or_else(|| panic!("unknown node {name}"));
-    if let Some(coordinate) = node.coordinate {
-        return coordinate;
-    }
-    let command = node.command;
-
-
-    // resolve the coordinate recursively
-
-    // is between E and B
-    let coordinate = if let Some(rest) = command.strip_prefix("is between ") {
-        let (a, b) = rest.split_once(" and ").expect("invalid between");
-        let (ax, ay) = locate(a, nodes);
-        let (bx, by) = locate(b, nodes);
-
-        ((ax + bx) / 2, (ay + by) / 2)
-
-        // B is +17,-161 from A
-    } else if let Some((offset, from)) = command.strip_prefix("is ").and_then(|r| r.split_once(" from ")) {
-        let (dx, dy) = offset.split_once(',').expect("invalid offset");
-        let (x, y) = locate(from, nodes);
-
-        (x + dx.parse::<i64>().unwrap(), y + dy.parse::<i64>().unwrap())
-    } else {
-        panic!("unknown command for {name}: {command}");
-    };
-
-    // update the coordinate for future use
-    nodes.get_mut(name).unwrap().coordinate = Some(coordinate);
-
-    coordinate
-}
-
 fn process(input: &str, part2: bool) -> String {
-    let mut nodes = parse(input);
+    let (ids, rules) = parse_input(input);
 
-    println!("{:?}", nodes);
-
-    let x = locate("SHOVEL", &mut nodes);
-    format!("{},{}", x.0, x.1)
+    if part2 {
+        println!("{:?}", ids);
+        for row in build_matrix(&ids, &rules) {
+            println!("{:?}", row);
+        }
+        // let (x, y) = locate("X", &by_subject, &mut HashMap::new());
+        // format!("{x},{y}")
+        format!("")
+    }
+    else {
+        let by_subject: HashMap<&str, &Rule> = rules.iter().map(|rule| (rule.subject(), rule)).collect();
+        let (x, y) = locate("SHOVEL", &by_subject, &mut HashMap::new());
+        format!("{x},{y}")
+    }
 }
 
 #[cfg(test)]
@@ -94,9 +164,11 @@ D is between E and B";
     }
 
     #[test]
-    #[ignore = "scaffold: paste the day 7 example and its expected answer"]
     fn part2() {
-        let input = "";
-        assert_eq!("", process(input, true));
+        let input = "A is at 0,0
+A is between SHOVEL and X
+SHOVEL is 10,10 from X
+B is 3,4 from SHOVEL";
+        assert_eq!("-5,-5", process(input, true));
     }
 }
