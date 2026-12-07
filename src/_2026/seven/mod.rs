@@ -19,13 +19,13 @@ enum Rule<'a> {
     Between(&'a str, &'a str, &'a str),
 }
 
-impl<'a> Rule<'a> {
-    fn subject(&self) -> &'a str {
-        match self {
-            Rule::At(name, ..) | Rule::From(name, ..) | Rule::Between(name, ..) => name,
-        }
-    }
-}
+// impl<'a> Rule<'a> {
+//     fn subject(&self) -> &'a str {
+//         match self {
+//             Rule::At(name, ..) | Rule::From(name, ..) | Rule::Between(name, ..) => name,
+//         }
+//     }
+// }
 
 fn parse_coords(s: &str) -> (f64, f64) {
     let (x, y) = s.split_once(',').expect("invalid coordinate");
@@ -71,27 +71,27 @@ fn parse_input<'a>(input: &'a str) -> (HashMap<&'a str, usize>, Vec<Rule<'a>>) {
 }
 
 // Part1 DFS: each name is the subject of exactly one rule, so follow its dependencies and memoize the result.
-fn locate<'a>(name: &'a str, rules: &HashMap<&'a str, &Rule<'a>>, memo: &mut HashMap<&'a str, (f64, f64)>) -> (f64, f64) {
-    if let Some(&coordinate) = memo.get(name) {
-        return coordinate;
-    }
-
-    let coordinate = match rules.get(name).unwrap_or_else(|| panic!("no rule for {name}")) {
-        Rule::At(_, x, y) => (*x, *y),
-        Rule::From(_, dx, dy, from) => {
-            let (x, y) = locate(from, rules, memo);
-            (x + dx, y + dy)
-        }
-        Rule::Between(_, a, b) => {
-            let (ax, ay) = locate(a, rules, memo);
-            let (bx, by) = locate(b, rules, memo);
-            ((ax + bx) / 2.0, (ay + by) / 2.0)
-        }
-    };
-
-    memo.insert(name, coordinate);
-    coordinate
-}
+// fn locate<'a>(name: &'a str, rules: &HashMap<&'a str, &Rule<'a>>, memo: &mut HashMap<&'a str, (f64, f64)>) -> (f64, f64) {
+//     if let Some(&coordinate) = memo.get(name) {
+//         return coordinate;
+//     }
+//
+//     let coordinate = match rules.get(name).unwrap_or_else(|| panic!("no rule for {name}")) {
+//         Rule::At(_, x, y) => (*x, *y),
+//         Rule::From(_, dx, dy, from) => {
+//             let (x, y) = locate(from, rules, memo);
+//             (x + dx, y + dy)
+//         }
+//         Rule::Between(_, a, b) => {
+//             let (ax, ay) = locate(a, rules, memo);
+//             let (bx, by) = locate(b, rules, memo);
+//             ((ax + bx) / 2.0, (ay + by) / 2.0)
+//         }
+//     };
+//
+//     memo.insert(name, coordinate);
+//     coordinate
+// }
 
 // One row per rule, one column per name (by id), plus two right-hand-side columns: [ coefficients | x | y ].
 // x and y never mix, so both axes share the same coefficients and get solved by a single reduction.
@@ -127,21 +127,95 @@ fn build_matrix(ids: &HashMap<&str, usize>, rules: &[Rule]) -> Vec<Vec<f64>> {
         .collect()
 }
 
+// Values this close to zero are treated as zero, to absorb floating-point noise.
+const EPSILON: f64 = 1e-9;
+
+// Step 1: among the unfinished rows, pick the one with the largest value in `col`.
+// Choosing the biggest (instead of the first non-zero) keeps floating-point error small.
+fn find_pivot(matrix: &[Vec<f64>], col: usize, first_unfinished_row: usize) -> Option<usize> {
+    (first_unfinished_row..matrix.len())
+        .max_by(|&a, &b| matrix[a][col].abs().total_cmp(&matrix[b][col].abs()))
+        .filter(|&row| matrix[row][col].abs() > EPSILON)
+}
+
+// Step 3: divide the whole row so the value in `col` becomes exactly 1.
+fn normalize_row(row: &mut [f64], col: usize) {
+    let pivot_value = row[col];
+    for value in row.iter_mut() {
+        *value /= pivot_value;
+    }
+}
+
+// Step 4: subtract the right multiple of the pivot row from every other row so `col` becomes 0 everywhere else.
+fn eliminate_column(matrix: &mut [Vec<f64>], col: usize, pivot_row: usize) {
+    let pivot = matrix[pivot_row].clone();
+    for (r, row) in matrix.iter_mut().enumerate() {
+        let factor = row[col];
+        if r == pivot_row || factor.abs() < EPSILON {
+            continue;
+        }
+        for (value, pivot_value) in row.iter_mut().zip(&pivot) {
+            *value -= factor * pivot_value;
+        }
+    }
+}
+
+
+// https://www.youtube.com/watch?v=T2Gtt8WygiU
+// Reduce the augmented matrix [ coefficients | x | y ] to reduced row echelon form (RREF), in place.
+// Works one variable column at a time; when done, each solved variable has a row like
+// [0 .. 1 .. 0 | x | y], i.e. its value is sitting in the right-hand-side columns.
+// Returns, for each variable, the row holding its answer (None if the rules don't pin it down).
+fn rref(matrix: &mut [Vec<f64>], num_vars: usize) -> Vec<Option<usize>> {
+    let mut answer_rows = vec![None; num_vars];
+    let mut next_row = 0; // rows above this already have their pivot
+
+    for col in 0..num_vars {
+        // Step 1: find a row that has this variable in it. If none, skip this variable.
+        let Some(pivot_row) = find_pivot(matrix, col, next_row) else {
+            continue;
+        };
+
+        // Step 2: move that row up into the next finished slot.
+        matrix.swap(next_row, pivot_row);
+
+        // Step 3: scale it so this variable's coefficient is 1.
+        normalize_row(&mut matrix[next_row], col);
+
+        // Step 4: clear this variable out of every other row.
+        eliminate_column(matrix, col, next_row);
+
+        answer_rows[col] = Some(next_row);
+        next_row += 1;
+    }
+
+    answer_rows
+}
+
 fn process(input: &str, part2: bool) -> String {
     let (ids, rules) = parse_input(input);
+    let num_vars = ids.len();
+    let mut matrix = build_matrix(&ids, &rules);
+    let answer_rows = rref(&mut matrix, num_vars);
+
 
     if part2 {
-        println!("{:?}", ids);
-        for row in build_matrix(&ids, &rules) {
-            println!("{:?}", row);
-        }
-        // let (x, y) = locate("X", &by_subject, &mut HashMap::new());
-        // format!("{x},{y}")
-        format!("")
+        // let num_vars = ids.len();
+        let mut matrix = build_matrix(&ids, &rules);
+        let answer_rows = rref(&mut matrix, num_vars);
+
+        let row = answer_rows[ids["X"]].expect("X can't be determined from the rules");
+        // Round to clean up floating-point noise like -4.9999999999.
+        let (x, y) = (matrix[row][num_vars].round(), matrix[row][num_vars + 1].round());
+        format!("{x},{y}")
     }
     else {
-        let by_subject: HashMap<&str, &Rule> = rules.iter().map(|rule| (rule.subject(), rule)).collect();
-        let (x, y) = locate("SHOVEL", &by_subject, &mut HashMap::new());
+        // My initial thought was to use DFS:
+        // let by_subject: HashMap<&str, &Rule> = rules.iter().map(|rule| (rule.subject(), rule)).collect();
+        // let (x, y) = locate("SHOVEL", &by_subject, &mut HashMap::new());
+
+        let row = answer_rows[ids["SHOVEL"]].expect("SHOVEL can't be determined from the rules");
+        let (x, y) = (matrix[row][num_vars].round(), matrix[row][num_vars + 1].round());
         format!("{x},{y}")
     }
 }
@@ -168,7 +242,8 @@ D is between E and B";
         let input = "A is at 0,0
 A is between SHOVEL and X
 SHOVEL is 10,10 from X
-B is 3,4 from SHOVEL";
+C is 3,4 from SHOVEL
+B is between A and X";
         assert_eq!("-5,-5", process(input, true));
     }
 }
