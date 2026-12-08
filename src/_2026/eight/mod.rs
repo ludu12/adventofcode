@@ -33,37 +33,78 @@ fn parse_input(input: &str) -> (&str, usize, usize) {
     (seed, password_start, password_length)
 }
 
-fn find(seed: &str, password_start: usize, password_length: usize, n: usize) -> String {
-    let min_len = password_start + password_length;
+// Part 1 initial dumb way
+// fn find_dumb(seed: &str, password_start: usize, password_length: usize, n: usize) -> String {
+//     let min_len = password_start + password_length;
+//
+//     let start = n-1;
+//     let end = start + n;
+//     let append = &seed[start..end].chars().rev().collect::<String>();
+//
+//     let new = seed.to_string() + append;
+//
+//     if new.len() >= min_len {
+//         let password = &new[password_start-1..(password_start-1)+password_length];
+//         return password.to_string();
+//     }
+//
+//     find_dumb(&new, password_start, password_length, n+1)
+// }
 
-    let start = n-1;
-    let end = start + n;
-    let append = &seed[start..end].chars().rev().collect::<String>();
+fn character_at(seed: &[char], mut position: u128) -> char {
+    let seed_len = seed.len() as u128;
 
-    let new = seed.to_string() + append;
+    while position >= seed_len {
+        // Find the first round whose output includes this position using binary search.
+        let mut low = 1;
+        let mut high = position;
 
-    if new.len() >= min_len {
-        let password = &new[password_start-1..(password_start-1)+password_length];
-        return password.to_string();
+        while low < high {
+            let mid = low + (high - low) / 2;
+
+            if seed_len + mid * (mid + 1) / 2 > position {
+                high = mid;
+            } else {
+                low = mid + 1;
+            }
+        }
+
+        let n = low;
+        let block_start = seed_len + n * (n - 1) / 2;
+        let offset = position - block_start;
+
+        // Round n appends seed[n-1..2*n-1] in reverse.
+        position = 2 * n - 2 - offset;
     }
 
-    find(&new, password_start, password_length, n+1)
+    seed[position as usize]
+}
+
+fn find(seed: &str, password_start: usize, password_length: usize) -> String {
+    let start = (password_start - 1) as u128;
+    let chars = seed.chars().collect::<Vec<_>>();
+
+    (0..password_length)
+        .map(|offset| {
+            character_at(&chars, start + offset as u128)
+        })
+        .collect()
 }
 
 fn process(input: &str, part2: bool) -> String {
     let (seed, password_start, password_length) = parse_input(input);
 
-    println!("Seed: {}", seed);
-    println!("Password start: {}", password_start);
-    println!("Password length: {}", password_length);
+    // find_dumb(seed, password_start, password_length, 1)
 
-    if part2 {
-        // find(seed, password_start + 100000000000000, password_length, 1)
-        String::new()
-    }
-    else {
-        find(seed, password_start, password_length, 1)
-    }
+    let start = if part2 {
+        password_start
+            .checked_add(100_000_000_000_000)
+            .expect("password start is too large")
+    } else {
+        password_start
+    };
+
+    find(seed, start, password_length)
 }
 
 #[cfg(test)]
@@ -84,7 +125,6 @@ Password length: 8",
     }
 
     #[test]
-    #[ignore = "scaffold: paste the day 8 example and its expected answer"]
     fn part2() {
         assert_eq!("edebcaac", process("Seed: abcde
 Password start: 60
