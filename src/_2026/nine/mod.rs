@@ -11,7 +11,6 @@ pub fn run() {
     println!("Part2: {}", part2.to_string());
 }
 
-
 // Neighbor indices
 // [N, S, E, W]
 fn infer_pipe(neighbors: &[char]) -> Option<char> {
@@ -29,9 +28,23 @@ fn infer_pipe(neighbors: &[char]) -> Option<char> {
         ('7', [1, 3]), // S - W
         ('F', [1, 2]), // S - E
     ];
-    let mut candidates = shapes
-        .into_iter()
-        .filter(|(_, directions)| directions.iter().all(|&direction| available[direction]));
+
+    let required: Vec<usize> = available
+        .iter()
+        .enumerate()
+        .filter_map(|(direction, &can_connect)| {
+            (can_connect && neighbors[direction] != '.').then_some(direction)
+        })
+        .collect();
+
+    // print!("\trequired: {:?}\n", required);
+
+    let mut candidates = shapes.into_iter().filter(|(_, directions)| {
+        directions.iter().all(|&direction| available[direction])
+            && required
+                .iter()
+                .all(|direction| directions.contains(direction))
+    });
 
     let first = candidates.next()?;
     if candidates.next().is_none() {
@@ -51,16 +64,8 @@ fn fill_known_pipes(grid: &mut Vec<Vec<char>>) {
                 if grid[y][x] == '.' {
                     let neighbors = get_cardinal_neighbors(grid, x, y, '#');
 
-                    if x == 1 && y == 0 {
-                        println!("position: {:?} --- {:?}", (x, y), neighbors);
-                        print_grid(&grid);
-                        break;
-                    }
-
                     let p = infer_pipe(&neighbors);
 
-                    println!("potential: {:?}", p);
-                    // println!("position: {:?}", (x, y));
                     if let Some(pipe) = p {
                         grid[y][x] = pipe;
                         changed = true;
@@ -74,14 +79,43 @@ fn fill_known_pipes(grid: &mut Vec<Vec<char>>) {
     }
 }
 
+fn calc_pipes(grid: &Vec<Vec<char>>) -> i64 {
+    let (max_x, max_y) = get_bounds(grid);
+
+    // println!("max_x: {}, max_y: {}", max_x, max_y);
+
+    let mut value = 0;
+    for y in 0..max_y {
+        for x in 0..max_x {
+            let c = grid[y][x];
+
+            let position_factor = 1 + (y+ 1000*x) as i64;
+
+            let i = match c {
+                '|' => 2,
+                '-' => 3,
+                'F' => 5,
+                '7' => 7,
+                'L' => 11,
+                'J' => 13,
+                '.' | '#' => 0,
+                _ => panic!("unknown: {}", c),
+            };
+            let v = i * position_factor;
+
+            // println!("position: {:?} {} --- {} * {} = {}", (x, y),c, i, position_factor, v);
+            value += v;
+        }
+    }
+    value
+}
+
 fn process(input: &str, part2: bool) -> i64 {
     let mut grid = grid(input);
 
-    print_grid(&grid);
     fill_known_pipes(&mut grid);
-    print_grid(&grid);
-
-    0
+    // print_grid(&grid);
+    calc_pipes(&grid)
 }
 
 #[cfg(test)]
@@ -89,14 +123,25 @@ mod test {
     use super::*;
 
     #[test]
-    // #[ignore = "scaffold: paste the day 9 example and its expected answer"]
-    fn part1_easy() {
+    fn part1_calc() {
         assert_eq!(
-            0,
+            50104,
+            calc_pipes(
+                &grid("F-7
+|#|
+L-J")
+            )
+        );
+    }
+
+    #[test]
+    fn part1_tiny() {
+        assert_eq!(
+            50104,
             process(
-                "....
-.#..
-....",
+                "F-7
+|#|
+L-J",
                 false
             )
         );
@@ -105,7 +150,7 @@ mod test {
     #[test]
     fn part1() {
         assert_eq!(
-            0,
+            290521,
             process(
                 "...#..
 ......
