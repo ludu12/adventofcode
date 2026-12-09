@@ -64,6 +64,18 @@ pub fn get_neighbors(g: &Vec<Vec<char>>, x: usize, y: usize, empty: char) -> Vec
     my_vec
 }
 
+/// Returns north, south, east, and west neighbors, using `empty` outside the grid.
+#[allow(dead_code)]
+pub fn get_cardinal_neighbors(g: &Vec<Vec<char>>, x: usize, y: usize, empty: char) -> Vec<char> {
+    let (width, height) = get_bounds(g);
+    [(0, -1), (0, 1), (1, 0), (-1, 0)]
+        .into_iter()
+        .map(|(dx, dy)| {
+            get_neighbor(x, y, dx, dy, width, height).map_or(empty, |(nx, ny)| g[ny][nx])
+        })
+        .collect()
+}
+
 #[allow(dead_code)]
 pub fn print_neighbors(n: &Vec<char>) {
     println!("{}{}{}", n[0], n[3], n[5]);
@@ -204,6 +216,28 @@ impl Position {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cardinal_neighbors_are_ordered_north_south_east_west() {
+        let map = grid("abc\ndef\nghi");
+        assert_eq!(
+            get_cardinal_neighbors(&map, 1, 1, '.'),
+            vec!['b', 'h', 'f', 'd']
+        );
+    }
+
+    #[test]
+    fn cardinal_neighbors_use_empty_at_grid_edges() {
+        let map = grid("abc\ndef");
+        assert_eq!(
+            get_cardinal_neighbors(&map, 0, 0, '.'),
+            vec!['.', 'd', 'b', '.']
+        );
+        assert_eq!(
+            get_cardinal_neighbors(&map, 2, 1, '.'),
+            vec!['c', '.', '.', 'e']
+        );
+    }
 
     #[test]
     fn neighbors_follow_xy_coordinates_on_rectangular_grids() {
