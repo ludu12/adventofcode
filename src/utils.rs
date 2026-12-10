@@ -90,6 +90,7 @@ pub fn print_grid(grid: &Vec<Vec<char>>) {
     }
 }
 
+// Least Common Multiple
 #[allow(dead_code)]
 pub fn lcm(first: i64, second: i64) -> i64 {
     if first == 0 || second == 0 {
@@ -102,6 +103,8 @@ pub fn lcm(first: i64, second: i64) -> i64 {
     i64::try_from(result).expect("LCM exceeds i64 range")
 }
 
+
+// Greatest Common Divisor
 #[allow(dead_code)]
 pub fn gcd(first: i64, second: i64) -> i64 {
     i64::try_from(gcd_unsigned(first, second)).expect("GCD exceeds i64 range")
